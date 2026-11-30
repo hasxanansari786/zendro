@@ -25,6 +25,12 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Ensure Android project files exist
+        run: |
+          if [ ! -f "android/gradlew" ]; then
+            flutter create --platforms=android --org com.zendro.ai --project-name zendro_saas .
+          fi
+
       - name: Install Flutter packages
         run: flutter pub get
 
