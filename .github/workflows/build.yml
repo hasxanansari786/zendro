@@ -9,8 +9,10 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout user code
         uses: actions/checkout@v4
+        with:
+          path: repo
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -25,20 +27,30 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Ensure Android project files exist
+      - name: Generate fresh Flutter Android project
+        run: flutter create --platforms=android --org com.zendro.ai --project-name zendro_saas zendro_build
+
+      - name: Copy user code into project
         run: |
-          if [ ! -f "android/gradlew" ]; then
-            flutter create --platforms=android --org com.zendro.ai --project-name zendro_saas .
+          rm -rf zendro_build/lib
+          cp -r repo/lib zendro_build/lib
+          if [ -d "repo/rust" ]; then
+            cp -r repo/rust zendro_build/rust
+          fi
+          if [ -f "repo/pubspec.yaml" ]; then
+            cp repo/pubspec.yaml zendro_build/pubspec.yaml
           fi
 
       - name: Install Flutter packages
+        working-directory: zendro_build
         run: flutter pub get
 
       - name: Build Release APK
+        working-directory: zendro_build
         run: flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: zendro-micro-saas-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: zendro_build/build/app/outputs/flutter-apk/app-release.apk
