@@ -1,15 +1,16 @@
 name: zendro_saas
-description: Micro-SaaS B2B Universal AI Client App
+description: Zendro AI and Android automation suite.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
-  sdk: '>=3.4.0 <4.0.0'
+  sdk: '>=3.3.0 <4.0.0'
 
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
+  flutter_tts: ^4.1.0
 
 dev_dependencies:
   flutter_test:
