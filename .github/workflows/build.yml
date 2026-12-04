@@ -1,0 +1,72 @@
+name: Build Zendro Micro-SaaS APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout user code
+        uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.3'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate clean Flutter project
+        run: |
+          flutter create --platforms=android --org com.zendro.saas --project-name zendro_saas zendro_build
+          rm -rf zendro_build/lib
+          cp -r repo/lib zendro_build/lib
+          if [ -d "repo/rust" ]; then
+            cp -r repo/rust zendro_build/rust
+          fi
+          if [ -f "repo/pubspec.yaml" ]; then
+            cp repo/pubspec.yaml zendro_build/pubspec.yaml
+          fi
+
+      - name: Patch Android Gradle SDK versions
+        run: |
+          python3 -c '
+          from pathlib import Path
+          app_gradle = Path("zendro_build/android/app/build.gradle")
+          if app_gradle.exists():
+              t = app_gradle.read_text()
+              t = t.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+              t = t.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+              t = t.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+              t = t.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 35")
+              t = t.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+              t = t.replace("targetSdkVersion flutter.targetSdkVersion", "targetSdkVersion 35")
+              if "namespace" not in t:
+                  t = t.replace("android {", "android {\n    namespace = \"com.zendro.saas\"", 1)
+              app_gradle.write_text(t)
+          '
+
+      - name: Install Flutter packages
+        working-directory: zendro_build
+        run: flutter pub get
+
+      - name: Build Release APK
+        working-directory: zendro_build
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zendro-micro-saas-apk
+          path: zendro_build/build/app/outputs/flutter-apk/app-release.apk
