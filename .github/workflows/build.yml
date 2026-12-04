@@ -25,11 +25,10 @@ jobs:
         with:
           flutter-version: '3.24.3'
           channel: 'stable'
-          cache: true
 
       - name: Generate clean Flutter project
         run: |
-          flutter create --platforms=android --org com.zendro.saas --project-name zendro_saas zendro_build
+          flutter create --platforms=android --android-language kotlin --org com.zendro.saas --project-name zendro_saas zendro_build
           rm -rf zendro_build/lib
           cp -r repo/lib zendro_build/lib
           if [ -d "repo/rust" ]; then
@@ -71,4 +70,3 @@ jobs:
         with:
           name: zendro-micro-saas-apk
           path: zendro_build/build/app/outputs/flutter-apk/app-release.apk
-concurrency: 
