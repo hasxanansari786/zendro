@@ -39,22 +39,23 @@ jobs:
             cp repo/pubspec.yaml zendro_build/pubspec.yaml
           fi
 
-      - name: Patch Android Gradle SDK versions
+      - name: Patch Android SDK 24 and compileSdk 35
         run: |
           python3 -c '
           from pathlib import Path
-          app_gradle = Path("zendro_build/android/app/build.gradle")
-          if app_gradle.exists():
-              t = app_gradle.read_text()
-              t = t.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
-              t = t.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
-              t = t.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
-              t = t.replace("compileSdkVersion flutter.compileSdkVersion", "compileSdkVersion 35")
-              t = t.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
-              t = t.replace("targetSdkVersion flutter.targetSdkVersion", "targetSdkVersion 35")
-              if "namespace" not in t:
-                  t = t.replace("android {", "android {\n    namespace = \"com.zendro.saas\"", 1)
-              app_gradle.write_text(t)
+          import re
+          for path_str in ["zendro_build/android/app/build.gradle", "zendro_build/android/app/build.gradle.kts"]:
+              p = Path(path_str)
+              if p.exists():
+                  t = p.read_text()
+                  t = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", t)
+                  t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", t)
+                  t = re.sub(r"minSdk\s*=\s*21", "minSdk = 24", t)
+                  t = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", t)
+                  t = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", t)
+                  t = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
+                  t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
+                  p.write_text(t)
           '
 
       - name: Install Flutter packages
@@ -70,3 +71,4 @@ jobs:
         with:
           name: zendro-micro-saas-apk
           path: zendro_build/build/app/outputs/flutter-apk/app-release.apk
+concurrency: 
