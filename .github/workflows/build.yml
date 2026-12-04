@@ -40,6 +40,22 @@ jobs:
           if [ -f "repo/pubspec.yaml" ]; then
             cp repo/pubspec.yaml zendro_build/pubspec.yaml
           fi
+          if [ -f "repo/android/app/src/main/kotlin/com/zendro/ai/MainActivity.kt" ]; then
+            mkdir -p zendro_build/android/app/src/main/kotlin/com/zendro/ai
+            cp repo/android/app/src/main/kotlin/com/zendro/ai/MainActivity.kt zendro_build/android/app/src/main/kotlin/com/zendro/ai/MainActivity.kt
+          fi
+
+      - name: Set Android minSdk to 21 in build.gradle
+        run: |
+          python3 -c '
+          from pathlib import Path
+          p = Path("zendro_build/android/app/build.gradle")
+          if p.exists():
+              text = p.read_text()
+              text = text.replace("minSdk = flutter.minSdkVersion", "minSdk = 21")
+              text = text.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 21")
+              p.write_text(text)
+          '
 
       - name: Install Flutter packages
         working-directory: zendro_build
