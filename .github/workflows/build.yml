@@ -19,6 +19,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          cache: 'gradle'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -60,9 +61,18 @@ jobs:
         working-directory: zendro_build
         run: flutter pub get
 
-      - name: Build Release APK
+      - name: Build Release APK with retry on rate-limit
         working-directory: zendro_build
-        run: flutter build apk --release
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt..."
+            if flutter build apk --release; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed, sleeping 25s before retry..."
+            sleep 25
+          done
+          exit 1
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
