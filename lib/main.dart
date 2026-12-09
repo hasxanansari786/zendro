@@ -40,15 +40,17 @@ class ZendroSupremeConsole extends StatefulWidget {
 }
 
 class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
+  static const MethodChannel _nativeChannel = MethodChannel('com.zendro.saas/native');
+
   final TextEditingController _userController = TextEditingController(text: 'Hassan Ansari');
   final TextEditingController _apiKeyController = TextEditingController();
   final TextEditingController _homeBillController = TextEditingController();
   final TextEditingController _factoryBillController = TextEditingController();
   final TextEditingController _orderController = TextEditingController();
 
-  String _statusBanner = 'ZENDRO READY — "Hello zendro" kahain ya koi bhi hukm dain.';
+  String _statusBanner = 'ZENDRO READY — Permissions on karain, "Hello zendro" bolain ya hukm dain.';
   String _liveOutput =
-      'Zendro Command Center tayar hai. Yahan har kaam ki report, hisab/FESCO status, aur universal knowledge ka jawab aayega.';
+      'Zendro Command Center tayar hai. Yahan real native action result, FESCO/hisab info, aur AI jawab aayega.';
   bool _isAwake = false;
   bool _isBusy = false;
 
@@ -57,36 +59,95 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
     return val.isEmpty ? 'Hassan Ansari' : val;
   }
 
+  Future<void> _speak(String text) async {
+    final clean = text.trim();
+    if (clean.isEmpty) return;
+    try {
+      await _nativeChannel.invokeMethod('speak', {'text': clean});
+    } catch (_) {}
+  }
+
+  Future<void> _requestAllPermissions() async {
+    final user = _currentUser();
+    try {
+      final res = await _nativeChannel.invokeMethod('requestPermissions');
+      setState(() {
+        _statusBanner = 'PERMISSIONS REQUESTED — $user';
+        _liveOutput = 'Android permissions (Microphone, Camera, Call, Contacts) request bhej di gayi hai: $res';
+      });
+      await _speak('$user, zaroori permissions maang li gayi hain.');
+    } catch (e) {
+      setState(() {
+        _statusBanner = 'PERMISSION ERROR';
+        _liveOutput = 'Permission request mein error: $e';
+      });
+    }
+  }
+
+  Future<void> _openAccessibilitySettings() async {
+    final user = _currentUser();
+    try {
+      await _nativeChannel.invokeMethod('openAccessibilitySettings');
+      setState(() {
+        _statusBanner = 'ACCESSIBILITY SETTINGS OPENED';
+        _liveOutput = 'Settings -> Accessibility khol di gayi hai. Wahan Zendro ko enable karain.';
+      });
+      await _speak('$user, Accessibility settings khol di gayi hain.');
+    } catch (e) {
+      setState(() {
+        _statusBanner = 'ACCESSIBILITY ERROR';
+        _liveOutput = 'Accessibility settings nahi khul sakin: $e';
+      });
+    }
+  }
+
   Future<void> _activateHelloZendro() async {
     HapticFeedback.mediumImpact();
     final user = _currentUser();
+    final msg = 'Hello $user, main active hoon. Bataiye main aapka kya kaam mukammal karoon?';
     setState(() {
       _isAwake = true;
       _statusBanner = 'HELLO $user — ZENDRO ACTIVE';
-      _liveOutput = 'Hello $user! Main active hoon. Bataiye main aapka kya kaam mukammal karoon?';
+      _liveOutput = msg;
     });
+    await _speak(msg);
   }
 
-  Future<void> _runAction(String taskLabel, String details) async {
+  Future<void> _runNativeAction(String method, Map<String, dynamic> args, String taskLabel, String details) async {
     HapticFeedback.lightImpact();
     final user = _currentUser();
+    String nativeStatus = 'Executed';
+    try {
+      final result = await _nativeChannel.invokeMethod(method, args);
+      nativeStatus = result?.toString() ?? 'Executed';
+    } catch (e) {
+      nativeStatus = 'Native note: $e';
+    }
+
     final doneLine = '$user, maine aapka $taskLabel ka kaam mukammal kar diya hai.';
     setState(() {
       _isAwake = true;
-      _statusBanner = 'COMPLETED — $taskLabel';
-      _liveOutput = '$details\n\n$doneLine';
+      _statusBanner = 'DONE — $taskLabel';
+      _liveOutput = '$details\nNative Status: $nativeStatus\n\n$doneLine';
     });
+    await _speak(doneLine);
   }
 
   Future<void> _runFescoAndHisab(String rawCmd) async {
     final homeRef = _homeBillController.text.trim();
     final factoryRef = _factoryBillController.text.trim();
-    final summary =
-        'FESCO & Hisab-Kitab Engine:\n'
-        '• Ghar Reference: ${homeRef.isEmpty ? "Darj nahi" : homeRef}\n'
-        '• Factory Reference: ${factoryRef.isEmpty ? "Darj nahi" : factoryRef}\n'
+    final refToOpen = factoryRef.isNotEmpty ? factoryRef : homeRef;
+    final details =
+        'FESCO & Hisab-Kitab:\n'
+        '• Ghar Ref: ${homeRef.isEmpty ? "Darj nahi" : homeRef}\n'
+        '• Factory Ref: ${factoryRef.isEmpty ? "Darj nahi" : factoryRef}\n'
         '• Hukm: "$rawCmd"';
-    await _runAction('FESCO bill aur hisab-kitab', summary);
+    await _runNativeAction(
+      'openUrl',
+      {'url': 'https://bill.pitc.com.pk/fescobill${refToOpen.isNotEmpty ? "?refno=$refToOpen" : ""}'},
+      'FESCO bill aur hisab-kitab',
+      details,
+    );
   }
 
   Future<void> _executeOrder(String input) async {
@@ -101,43 +162,75 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
       await _activateHelloZendro();
       return;
     }
+    if (lower.contains('accessibility')) {
+      await _openAccessibilitySettings();
+      return;
+    }
+    if (lower.contains('permission')) {
+      await _requestAllPermissions();
+      return;
+    }
     if (lower.contains('fesco') || lower.contains('bill') || lower.contains('hisab') || lower.contains('payment')) {
       await _runFescoAndHisab(text);
       return;
     }
     if (lower.contains('call')) {
-      await _runAction('phone call / contact', 'Call action execute ho gaya: "$text".');
+      final digits = RegExp(r'\+?\d{6,}').firstMatch(text)?.group(0) ?? '';
+      await _runNativeAction(
+        'openDialer',
+        {'number': digits},
+        'call / dialer',
+        'Dialer / Call action chalaya gaya: ${digits.isEmpty ? "Dialer open" : digits}',
+      );
       return;
     }
-    if (lower.contains('camera') || lower.contains('pic') || lower.contains('photo') || lower.contains('video') || lower.contains('gallery')) {
-      await _runAction('camera, pic, video aur gallery', 'Camera / Pic / Video / Gallery action execute ho gaya: "$text".');
+    if (lower.contains('camera') || lower.contains('pic') || lower.contains('photo') || lower.contains('video')) {
+      await _runNativeAction(
+        'openCamera',
+        {'video': lower.contains('video')},
+        'camera',
+        'Android Camera intent launch kiya gaya.',
+      );
       return;
     }
-    if (lower.contains('youtube') ||
-        lower.contains('play store') ||
-        lower.contains('playstore') ||
-        lower.contains('whatsapp') ||
-        lower.contains('tiktok') ||
-        lower.contains('snapchat') ||
-        lower.contains('facebook') ||
-        lower.contains('google') ||
-        lower.contains('chrome') ||
-        lower.contains('email') ||
-        lower.contains('gmail') ||
-        lower.contains('microsoft')) {
-      await _runAction('app aur web workspace', 'App / Web / Email / Workspace action execute ho gaya: "$text".');
+    if (lower.contains('youtube')) {
+      await _runNativeAction('openPackageOrUrl', {'package': 'com.google.android.youtube', 'url': 'https://m.youtube.com'}, 'YouTube', 'YouTube open kiya gaya.');
+      return;
+    }
+    if (lower.contains('play store') || lower.contains('playstore')) {
+      await _runNativeAction('openPackageOrUrl', {'package': 'com.android.vending', 'url': 'https://play.google.com/store'}, 'Play Store', 'Play Store open kiya gaya.');
+      return;
+    }
+    if (lower.contains('whatsapp')) {
+      await _runNativeAction('openPackageOrUrl', {'package': 'com.whatsapp', 'url': 'https://wa.me/'}, 'WhatsApp', 'WhatsApp open kiya gaya.');
+      return;
+    }
+    if (lower.contains('tiktok')) {
+      await _runNativeAction('openPackageOrUrl', {'package': 'com.zhiliaoapp.musically', 'url': 'https://www.tiktok.com'}, 'TikTok', 'TikTok open kiya gaya.');
+      return;
+    }
+    if (lower.contains('snapchat')) {
+      await _runNativeAction('openPackageOrUrl', {'package': 'com.snapchat.android', 'url': 'https://www.snapchat.com'}, 'Snapchat', 'Snapchat open kiya gaya.');
+      return;
+    }
+    if (lower.contains('facebook')) {
+      await _runNativeAction('openPackageOrUrl', {'package': 'com.facebook.katana', 'url': 'https://m.facebook.com'}, 'Facebook', 'Facebook open kiya gaya.');
+      return;
+    }
+    if (lower.contains('gallery') || lower.contains('google') || lower.contains('chrome') || lower.contains('email') || lower.contains('gmail') || lower.contains('microsoft')) {
+      await _runNativeAction('openUrl', {'url': 'https://www.google.com'}, 'browser / workspace', 'Browser / Google action launch kiya gaya.');
       return;
     }
 
     final key = _apiKeyController.text.trim();
     if (key.isEmpty) {
-      setState(() => _statusBanner = 'Universal AI jawab ke liye upar Gemini API Key daalain.');
+      setState(() => _statusBanner = 'AI jawab ke liye upar Gemini API Key daalain.');
       return;
     }
 
     setState(() {
       _isBusy = true;
-      _statusBanner = 'WORKING — Universal knowledge & task engine...';
+      _statusBanner = 'WORKING — AI engine...';
     });
 
     try {
@@ -152,7 +245,7 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
             'parts': [
               {
                 'text':
-                    'You are Zendro, a high-precision universal AI assistant for ${_currentUser()}. Provide clear, accurate, and actionable answers across business, accounting, history, science, technology, media, and daily operations in the user language.'
+                    'You are Zendro, a practical AI assistant for ${_currentUser()}. Answer clearly and concisely in the user language.'
               }
             ]
           },
@@ -177,13 +270,15 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
           }
         }
         final user = _currentUser();
+        final fullText = '$answer\n\n$user, maine aapka kaam mukammal kar diya hai.';
         if (mounted) {
           setState(() {
-            _liveOutput = '$answer\n\n$user, maine aapka kaam mukammal kar diya hai.';
+            _liveOutput = fullText;
             _statusBanner = 'COMPLETED — $user';
             _isBusy = false;
           });
         }
+        await _speak('$answer. $user, maine aapka kaam mukammal kar diya hai.');
       } else {
         if (mounted) {
           setState(() {
@@ -241,13 +336,6 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
                   color: _isAwake ? const Color(0xFF00F5D4) : const Color(0xFF38BDF8),
                   width: 1.6,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: const Color(0xFF00F5D4).withOpacity(_isAwake ? 0.34 : 0.14),
-                    blurRadius: 28,
-                    spreadRadius: 1,
-                  ),
-                ],
               ),
               child: Column(
                 children: [
@@ -256,17 +344,11 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
                     child: Container(
                       width: 112,
                       height: 112,
-                      decoration: BoxDecoration(
+                      decoration: const BoxDecoration(
                         shape: BoxShape.circle,
-                        gradient: const LinearGradient(
+                        gradient: LinearGradient(
                           colors: [Color(0xFF00F5D4), Color(0xFF38BDF8), Color(0xFFFF2A85)],
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFFFF2A85).withOpacity(0.45),
-                            blurRadius: 30,
-                          ),
-                        ],
                       ),
                       child: const Icon(Icons.bolt, size: 52, color: Colors.black),
                     ),
@@ -281,44 +363,49 @@ class _ZendroSupremeConsoleState extends State<ZendroSupremeConsole> {
                 ],
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
                 ActionChip(
+                  avatar: const Icon(Icons.security, size: 18),
+                  label: const Text('Permissions'),
+                  onPressed: _requestAllPermissions,
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.accessibility_new, size: 18),
+                  label: const Text('Accessibility'),
+                  onPressed: _openAccessibilitySettings,
+                ),
+                ActionChip(
                   avatar: const Icon(Icons.call, size: 18),
                   label: const Text('Call'),
-                  onPressed: () => _runAction('call', 'Call action execute ho gaya.'),
+                  onPressed: () => _runNativeAction('openDialer', {'number': ''}, 'call', 'Phone dialer open kiya gaya.'),
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.camera_alt, size: 18),
-                  label: const Text('Camera / Pic / Video'),
-                  onPressed: () => _runAction('camera, pic, video aur gallery', 'Camera / Media / Gallery action execute ho gaya.'),
+                  label: const Text('Camera'),
+                  onPressed: () => _runNativeAction('openCamera', {'video': false}, 'camera', 'Camera open kiya gaya.'),
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.play_arrow, size: 18),
-                  label: const Text('YouTube / Play Store'),
-                  onPressed: () => _runAction('YouTube aur Play Store', 'YouTube / Play Store action execute ho gaya.'),
+                  label: const Text('YouTube'),
+                  onPressed: () => _runNativeAction('openPackageOrUrl', {'package': 'com.google.android.youtube', 'url': 'https://m.youtube.com'}, 'YouTube', 'YouTube open kiya gaya.'),
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.chat, size: 18),
-                  label: const Text('WhatsApp / Social'),
-                  onPressed: () => _runAction('WhatsApp, TikTok, Snapchat aur Facebook', 'Social / WhatsApp action execute ho gaya.'),
-                ),
-                ActionChip(
-                  avatar: const Icon(Icons.language, size: 18),
-                  label: const Text('Google / Email / MS'),
-                  onPressed: () => _runAction('Google, Chrome, Email aur Microsoft', 'Google / Email / Workspace action execute ho gaya.'),
+                  label: const Text('WhatsApp'),
+                  onPressed: () => _runNativeAction('openPackageOrUrl', {'package': 'com.whatsapp', 'url': 'https://wa.me/'}, 'WhatsApp', 'WhatsApp open kiya gaya.'),
                 ),
                 ActionChip(
                   avatar: const Icon(Icons.account_balance_wallet, size: 18),
-                  label: const Text('FESCO & Hisab'),
-                  onPressed: () => _runFescoAndHisab('FESCO & Karobar Hisab'),
+                  label: const Text('FESCO Bill'),
+                  onPressed: () => _runFescoAndHisab('FESCO Bill Check'),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
