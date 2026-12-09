@@ -68,14 +68,18 @@ jobs:
         working-directory: zendro_build
         run: flutter pub get
 
-      - name: Build Release APK with retry
+      - name: Build Release APK with retry and error dump
         working-directory: zendro_build
         run: |
           for attempt in 1 2 3; do
-            echo "Build attempt $attempt..."
-            if flutter build apk --release; then
+            echo "=== Build attempt $attempt ==="
+            if flutter build apk --release --stacktrace > build_log.txt 2>&1; then
+              cat build_log.txt
               exit 0
             fi
+            cat build_log.txt
+            echo "=== FAILURE SUMMARY (Attempt $attempt) ==="
+            grep -E "FAILURE:|Error:|e: |429|Could not|not found|requires Android SDK" build_log.txt | tail -n 30 || true
             sleep 25
           done
           exit 1
