@@ -1,4 +1,4 @@
-name: Build Zendro APK
+name: Build Zendro Micro-SaaS APK
 
 on:
   push:
@@ -26,15 +26,11 @@ jobs:
           flutter-version: '3.24.3'
           channel: 'stable'
 
-      - name: Install Android SDK 36 & Build-Tools
-        run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "build-tools;34.0.0" || true
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+      - name: Generate fresh Flutter Android project
+        run: flutter create --platforms=android --org com.zendro.saas --project-name zendro_saas zendro_build
 
-      - name: Generate fresh Flutter project
+      - name: Copy user code into project
         run: |
-          flutter create --platforms=android --android-language kotlin --org com.zendro.saas --project-name zendro_saas zendro_build
           rm -rf zendro_build/lib
           cp -r repo/lib zendro_build/lib
           if [ -d "repo/rust" ]; then
@@ -44,45 +40,13 @@ jobs:
             cp repo/pubspec.yaml zendro_build/pubspec.yaml
           fi
 
-      - name: Patch Android SDK versions
-        run: |
-          python3 -c '
-          from pathlib import Path
-          import re
-          for path_str in ["zendro_build/android/app/build.gradle", "zendro_build/android/app/build.gradle.kts"]:
-              p = Path(path_str)
-              if p.exists():
-                  t = p.read_text()
-                  t = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", t)
-                  t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", t)
-                  t = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 36", t)
-                  t = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 36", t)
-                  t = re.sub(r"compileSdk\s*=\s*35", "compileSdk = 36", t)
-                  t = re.sub(r"compileSdkVersion\s+35", "compileSdkVersion 36", t)
-                  t = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
-                  t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
-                  p.write_text(t)
-          '
-
       - name: Install Flutter packages
         working-directory: zendro_build
         run: flutter pub get
 
-      - name: Build Release APK with retry and error dump
+      - name: Build Release APK
         working-directory: zendro_build
-        run: |
-          for attempt in 1 2 3; do
-            echo "=== Build attempt $attempt ==="
-            if flutter build apk --release --stacktrace > build_log.txt 2>&1; then
-              cat build_log.txt
-              exit 0
-            fi
-            cat build_log.txt
-            echo "=== FAILURE SUMMARY (Attempt $attempt) ==="
-            grep -E "FAILURE:|Error:|e: |429|Could not|not found|requires Android SDK" build_log.txt | tail -n 30 || true
-            sleep 25
-          done
-          exit 1
+        run: flutter build apk --release
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
