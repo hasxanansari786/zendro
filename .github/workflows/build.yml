@@ -1,0 +1,80 @@
+name: Build Zendro APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout user code
+        uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.3'
+          channel: 'stable'
+
+      - name: Generate fresh Flutter project
+        run: |
+          flutter create --platforms=android --android-language kotlin --org com.zendro.saas --project-name zendro_saas zendro_build
+          rm -rf zendro_build/lib
+          cp -r repo/lib zendro_build/lib
+          if [ -d "repo/rust" ]; then
+            cp -r repo/rust zendro_build/rust
+          fi
+          if [ -f "repo/pubspec.yaml" ]; then
+            cp repo/pubspec.yaml zendro_build/pubspec.yaml
+          fi
+
+      - name: Patch Android SDK versions
+        run: |
+          python3 -c '
+          from pathlib import Path
+          import re
+          for path_str in ["zendro_build/android/app/build.gradle", "zendro_build/android/app/build.gradle.kts"]:
+              p = Path(path_str)
+              if p.exists():
+                  t = p.read_text()
+                  t = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 24", t)
+                  t = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 24", t)
+                  t = re.sub(r"compileSdk\s*=\s*flutter\.compileSdkVersion", "compileSdk = 35", t)
+                  t = re.sub(r"compileSdkVersion\s+flutter\.compileSdkVersion", "compileSdkVersion 35", t)
+                  t = re.sub(r"targetSdk\s*=\s*flutter\.targetSdkVersion", "targetSdk = 35", t)
+                  t = re.sub(r"targetSdkVersion\s+flutter\.targetSdkVersion", "targetSdkVersion 35", t)
+                  p.write_text(t)
+          '
+
+      - name: Install Flutter packages
+        working-directory: zendro_build
+        run: flutter pub get
+
+      - name: Build Release APK with retry
+        working-directory: zendro_build
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt..."
+            if flutter build apk --release; then
+              exit 0
+            fi
+            sleep 25
+          done
+          exit 1
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zendro-micro-saas-apk
+          path: zendro_build/build/app/outputs/flutter-apk/app-release.apk
